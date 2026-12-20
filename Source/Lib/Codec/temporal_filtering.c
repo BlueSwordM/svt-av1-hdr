@@ -2927,15 +2927,17 @@ static void tf_correct_edges(const TfPlane* p, const EbPictureBufferDesc* src, i
     for (int edge = block; edge + 4 <= (vertical ? width : height); edge += block) {
         for (int start = 0; start + 8 <= (vertical ? height : width); start += 8) {
             const int base = edge * across + start * along;
-            int       step = 0, change = 0, energy = 0, count = 0, pos_list[8], used = 0;
+            int       step = 0, change = 0, energy = 0, count = 0;
+            int       all_change = 0, all_step = 0, near_change = 0, activity = 0, pos_list[8], used = 0;
             for (int i = 0; i < 8; ++i) {
                 const int pos = base + i * along, gap = tf_dst(p, pos) - tf_dst(p, pos - across);
                 if (abs(gap) > cap) {
                     continue;
                 }
                 const int x = vertical ? edge : start + i, y = vertical ? start + i : edge;
-                const int orig = tf_original(src, x, y, p->dst16, c) - tf_original(src, x - dx, y - dy, p->dst16, c);
-                if (abs(orig) > cap || abs(gap - orig) > cap) {
+                const int orig  = tf_original(src, x, y, p->dst16, c) - tf_original(src, x - dx, y - dy, p->dst16, c);
+                const int delta = gap - orig;
+                if (abs(orig) > cap || abs(delta) > cap) {
                     continue;
                 }
                 pos_list[used++] = pos;
@@ -2946,22 +2948,35 @@ static void tf_correct_edges(const TfPlane* p, const EbPictureBufferDesc* src, i
                         slope = AOMMAX(slope, abs(tf_dst(p, k + across) - tf_dst(p, k)));
                     }
                 }
+                const int near_gap = tf_dst(p, pos + across) - tf_dst(p, pos - 2 * across);
+                // A linear ramp should contribute zero here, even where it crosses a block boundary.
+                const int jump = 4 * gap + near_gap - tf_dst(p, pos + 3 * across) + tf_dst(p, pos - 4 * across);
+                all_step += jump;
+                activity += slope;
+                all_change += delta;
+                near_change += near_gap - tf_original(src, x + dx, y + dy, p->dst16, c) +
+                    tf_original(src, x - 2 * dx, y - 2 * dy, p->dst16, c);
                 if (slope > 2 * scale) {
                     continue;
                 }
-                const int near_gap = tf_dst(p, pos + across) - tf_dst(p, pos - 2 * across);
-                // A linear ramp should contribute zero here, even where it crosses a block boundary.
-                step += 4 * gap + near_gap - tf_dst(p, pos + 3 * across) + tf_dst(p, pos - 4 * across);
-                change += gap - orig;
-                energy += (gap - orig) * (gap - orig);
+                step += jump;
+                change += delta;
+                energy += delta * delta;
                 ++count;
             }
-            // A step that TF already weakened may be a real edge in the source.
-            if (count < 5 || step * change <= 0) {
-                continue;
-            }
-            // In chroma, a few noisy samples can skew the average and tint the entire edge.
-            if (c && 4 * change * change < count * energy) {
+            if (count < 5) {
+                // On a gradient, a seam should shift the inner and outer pairs in the same direction.
+                // Requiring both keeps isolated noise from driving the correction.
+                const int unit = scale * used;
+                if (used < 5 || activity > 5 * unit || abs(all_step) < 4 * unit || all_step * all_change <= 0 ||
+                    2 * all_change * near_change < 3 * unit * unit) {
+                    continue;
+                }
+                step   = all_step;
+                change = AOMMIN(abs(all_change), abs(near_change));
+                count  = used;
+            } else if (step * change <= 0 || (c && 4 * change * change < count * energy)) {
+                // TF may have softened a real edge, or a few noisy chroma samples may dominate the average.
                 continue;
             }
             const int limit = 4 * AOMMIN(3 * scale * count, 2 * abs(change));
