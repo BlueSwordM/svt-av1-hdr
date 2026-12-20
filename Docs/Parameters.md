@@ -143,6 +143,7 @@ For more information on valid values for specific keys, refer to the [EbEncSetti
 | **LuminanceQpBias**              | --luminance-qp-bias              | [0-100]    | 0           | Adjusts a frame's QP based on its average luma value                                                                                                 |
 | **Sharpness**                    | --sharpness                      | [-7-7]     | 1           | Bias towards decreased/increased sharpness                                                                                                           |
 | **KeyframeTemporalFilteringStrength** | --kf-tf-strength                 | [0-4]      | 1           | Manual temporal filtering strength for keyframes in modes 1 and 3                                                                                    |
+| **AltrefTfMaxFrames**            | --altref-tf-maxframes            | 3,5,7,9,11,13,15 | 15     | Maximum total alt-ref temporal filtering window (past + future + centre frame). Odd values only; even values are rejected. Applies to I_SLICE, BASE and L1 TF params |
 | **AltLambdaFactors**             | --alt-lambda-factors             | [0-1]      | 0           | Use alternative RDO lambda factors (from SVT-AV1 3.0.2)                                                                                              |
 
 ### **UseFixedQIndexOffsets** and more information
@@ -625,6 +626,12 @@ Modes 1 and 3 use `--tf-strength` for inter frames and `--kf-tf-strength` for ke
 
 Temporal filtering requires random access and skips overlays. Lossless encoding,
 fixed QP 0 without a QP file, and `--tune 6` disable it. Mode 3 increases encoding time.
+
+### `--altref-tf-maxframes [3,5,7,9,11,13,15]`
+`--altref-tf-maxframes` controls the maximum total temporal filtering window for alt-ref filtering, including the centre frame. The window is kept symmetrical around the centre frame, so `max_num_past_pics` and `max_num_future_pics` are each limited to `(value - 1) / 2`. The maximum value is `15`, corresponding to 7 past frames + 7 future frames + 1 centre frame. Only odd values are accepted; even values are rejected. This setting is applied to the I_SLICE, BASE and L1 temporal filtering parameter sets. The default is `15`.
+
+### `--enable-tf 2`
+`--enable-tf 2` enables experimental adaptive TF strength modulation based on 64x64 block error. This is not always perceptually or metrically salient, but it should provide feature parity with aomenc.
 
 ### `--ac-bias [0.0-8.0]`
 `--ac-bias` is an energy-preserving psycho-visual metric that helps increase subjective quality of video. This metric is based on the difference of the "energy" (SATD - SAD) of the source and reconstituted encoded blocks, similar to x264 and x265's implementation. Alternatively, a more lightweight rate adjustment mechanism based on total block "energy" (sum of transformed AC block coefficients) used by the Fast-PD0 and Fast-PD1 code paths is provided.
